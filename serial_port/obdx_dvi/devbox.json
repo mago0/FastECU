@@ -1,10 +1,40 @@
 {
-  "packages": [
-    "cargo@latest",
-    "rustc@latest",
-    "gcc@latest",
-    "python312@latest"
-  ],
+  "packages": {
+    "cargo":     "latest",
+    "rustc":     "latest",
+    "gcc":       "latest",
+    "python312": "latest",
+    "qt6.qtbase": {
+      "version": "latest",
+      "outputs": ["out", "dev"]
+    },
+    "qt6.qtserialport": {
+      "version": "latest",
+      "outputs": ["out", "dev"]
+    },
+    "qt6.qtremoteobjects": {
+      "version": "latest",
+      "outputs": ["out", "dev"]
+    },
+    "qt6.qtwebsockets": {
+      "version": "latest",
+      "outputs": ["out", "dev"]
+    },
+    "qt6.qtcharts": {
+      "version": "latest",
+      "outputs": ["out", "dev"]
+    },
+    "openssl": {
+      "version": "latest",
+      "outputs": ["out", "dev"]
+    },
+    "pkg-config": "latest",
+    "gnumake":    "latest",
+    "qt6.qt5compat": {
+      "version": "latest",
+      "outputs": ["out", "dev"]
+    }
+  },
   "shell": {
     "scripts": {
       "test": "python3 tests/run_tests.py"

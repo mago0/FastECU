@@ -22,6 +22,10 @@
 
 #include <thread>
 #include <chrono>
+#ifdef FASTECU_OBDX_DVI
+#include <memory>
+#include "obdx_dvi/qt_serial_transport.h"
+#endif
 
 #if defined Q_OS_UNIX
 #include "J2534_linux.h"
@@ -40,7 +44,14 @@ signals:
     void LOG_D(QString message, bool timestamp, bool linefeed);
 
 public:
-    explicit SerialPortActionsDirect(QObject *parent=nullptr);
+    explicit SerialPortActionsDirect(QObject *parent=nullptr
+#ifdef FASTECU_OBDX_TESTING
+                                    , QSerialPort *memorySerial=nullptr
+#endif
+                                    );
+#if defined(FASTECU_OBDX_DVI) && defined(FASTECU_OBDX_TESTING)
+    bool installNativeForTest(std::unique_ptr<fastecu::obdx::GuardedQtTransport> transport);
+#endif
     ~SerialPortActionsDirect();
 
     bool serialPortAvailable = false;
@@ -172,6 +183,13 @@ public:
     }
 
 private:
+#ifdef FASTECU_OBDX_DVI
+    std::unique_ptr<fastecu::obdx::GuardedQtTransport> nativeTransport_;
+    bool nativeRoute() const;
+    bool nativeWrite(const QByteArray &frame, unsigned timeoutMs);
+    bool nativeRead(unsigned timeoutMs, QByteArray &frame);
+    void nativeReject(const QString &reason);
+#endif
 #ifndef ARRAYSIZE
 #define ARRAYSIZE(A) (sizeof(A)/sizeof((A)[0]))
 #endif

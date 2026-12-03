@@ -1,5 +1,6 @@
 .devbox/
 .venv/
 rust/target/
+/build/
 core
 core.*

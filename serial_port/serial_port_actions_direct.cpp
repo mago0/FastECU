@@ -10,9 +10,17 @@
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 
-SerialPortActionsDirect::SerialPortActionsDirect(QObject *parent)
+SerialPortActionsDirect::SerialPortActionsDirect(QObject *parent
+#ifdef FASTECU_OBDX_TESTING
+                                               , QSerialPort *memorySerial
+#endif
+                                               )
     : QObject(parent)
-    , serial(new QSerialPort(this))
+    , serial(
+#ifdef FASTECU_OBDX_TESTING
+             memorySerial ? memorySerial :
+#endif
+             new QSerialPort(this))
 {
     j2534 = new J2534();
 #if defined Q_OS_UNIX
@@ -29,8 +37,63 @@ SerialPortActionsDirect::~SerialPortActionsDirect()
     delete serial;
 }
 
+#if defined(FASTECU_OBDX_DVI) && defined(FASTECU_OBDX_TESTING)
+bool SerialPortActionsDirect::installNativeForTest(std::unique_ptr<fastecu::obdx::GuardedQtTransport> transport)
+{
+    if (nativeTransport_ || serial->isOpen() || J2534_open_ok || !transport || !transport->isOpen()) return false;
+    nativeTransport_ = std::move(transport);
+    return true;
+}
+#endif
+#ifdef FASTECU_OBDX_DVI
+bool SerialPortActionsDirect::nativeRoute() const
+{
+    return bool(nativeTransport_) || fastecu::obdx::nativeSelected(serial_port_list);
+}
+void SerialPortActionsDirect::nativeReject(const QString &reason)
+{
+    last_write_status = STATUS_ERROR;
+    last_write_error = reason;
+    emit LOG_E(reason, true, true);
+}
+bool SerialPortActionsDirect::nativeWrite(const QByteArray &frame, unsigned timeoutMs)
+{
+    if (checked_release_failed || !nativeTransport_ || !is_iso15765_connection || is_can_connection || is_29_bit_id
+        || add_ssm_header || add_iso9141_header || add_iso14230_header || can_speed != "500000"
+        || iso15765_source_address != 0x7e0 || iso15765_destination_address != 0x7e8)
+    {
+        nativeReject(fastecu::obdx::nativeRefusal());
+        return false;
+    }
+    if (!nativeTransport_->writeFrame(frame, timeoutMs))
+    {
+        nativeReject(nativeTransport_->error().isEmpty() ? fastecu::obdx::nativeRefusal() : nativeTransport_->error());
+        return false;
+    }
+    last_write_status = STATUS_SUCCESS;
+    last_write_error.clear();
+    return true;
+}
+bool SerialPortActionsDirect::nativeRead(unsigned timeoutMs, QByteArray &frame)
+{
+    if (checked_release_failed || !nativeTransport_ || !is_iso15765_connection || is_can_connection || is_29_bit_id)
+    {
+        nativeReject(fastecu::obdx::nativeRefusal());
+        return false;
+    }
+    if (!nativeTransport_->readFrame(timeoutMs, frame))
+    {
+        emit LOG_E(nativeTransport_->error(), true, true);
+        return false;
+    }
+    return true;
+}
+#endif
 bool SerialPortActionsDirect::is_serial_port_open()
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeTransport_ && nativeTransport_->isOpen()) return true;
+#endif
     if (!serial->isOpen()){
         if (!J2534_init_ok)
             return false;
@@ -43,6 +106,9 @@ bool SerialPortActionsDirect::is_serial_port_open()
 
 bool SerialPortActionsDirect::set_kline_timings(uint32_t parameter, int value)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return false; }
+#endif
     // Only P1_MAX is adjustable on the direct (non-J2534) serial path
     if (parameter == SERIAL_P1_MAX)
         _P1_MAX = value;
@@ -51,6 +117,9 @@ bool SerialPortActionsDirect::set_kline_timings(uint32_t parameter, int value)
 
 int SerialPortActionsDirect::change_port_speed(QString portSpeed)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     serial_port_baudrate = portSpeed;
     baudrate = portSpeed.toInt();
 
@@ -102,6 +171,9 @@ int SerialPortActionsDirect::change_port_speed(QString portSpeed)
 
 QByteArray SerialPortActionsDirect::five_baud_init(QByteArray output)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return {}; }
+#endif
     QByteArray response;
 
     if (use_openport2_adapter)
@@ -188,6 +260,9 @@ QByteArray SerialPortActionsDirect::five_baud_init(QByteArray output)
 
 int SerialPortActionsDirect::fast_init(QByteArray output)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     QByteArray received;
 
     if (use_openport2_adapter)
@@ -249,6 +324,9 @@ int SerialPortActionsDirect::fast_init(QByteArray output)
 
 int SerialPortActionsDirect::clear_rx_buffer()
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     if (use_openport2_adapter)
     {
         unsigned long status;
@@ -270,6 +348,9 @@ int SerialPortActionsDirect::clear_rx_buffer()
 
 int SerialPortActionsDirect::clear_tx_buffer()
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     if (use_openport2_adapter)
     {
         unsigned long status;
@@ -291,6 +372,9 @@ int SerialPortActionsDirect::clear_tx_buffer()
 
 int SerialPortActionsDirect::set_lec_lines(int lec1_state, int lec2_state)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     line_end_check_1_toggled(lec1_state);
     line_end_check_2_toggled(lec2_state);
 
@@ -299,6 +383,9 @@ int SerialPortActionsDirect::set_lec_lines(int lec1_state, int lec2_state)
 
 int SerialPortActionsDirect::pulse_lec_1_line(int timeout)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     line_end_check_1_toggled(requestToSendEnabled);
     accurate_delay(timeout);
     line_end_check_1_toggled(requestToSendDisabled);
@@ -311,6 +398,9 @@ int SerialPortActionsDirect::pulse_lec_1_line(int timeout)
 
 int SerialPortActionsDirect::pulse_lec_2_line(int timeout)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     line_end_check_2_toggled(dataTerminalEnabled);
     accurate_delay(timeout);
     line_end_check_2_toggled(dataTerminalDisabled);
@@ -428,6 +518,9 @@ QStringList SerialPortActionsDirect::check_serial_ports()
         emit LOG_D("Serial port name: " + serialPortInfo.portName() + " " + serialPortInfo.description(), true, true);
     }
     std::sort(serial_ports.begin(), serial_ports.end(), std::less<QString>());
+#ifdef FASTECU_OBDX_DVI
+    serial_ports = fastecu::obdx::nativeChoices(serial_ports);
+#endif
 
 #if defined(_WIN32) || defined(WIN32) || defined (_WIN64) || defined (WIN64)
     QStringList j2534_interfaces;
@@ -493,6 +586,9 @@ QMap<QString, QString> SerialPortActionsDirect::getAllJ2534DriversNames()
 
 QString SerialPortActionsDirect::open_serial_port()
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return {}; }
+#endif
     if (j2534_read_active || serial_port_list.isEmpty())
         return {};
     emit LOG_D("Serial port = " + serial_port_list.join(", "), true, true);
@@ -627,6 +723,9 @@ QString SerialPortActionsDirect::checked_open_error(const QString &stage, long s
 
 bool SerialPortActionsDirect::open_serial_port_checked(QString &error)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { error = fastecu::obdx::nativeRefusal(); nativeReject(error); return false; }
+#endif
     error.clear();
     if (serial_port_list.size() != 1 || serial_port_list.first().isEmpty())
     {
@@ -772,6 +871,16 @@ void SerialPortActionsDirect::reset_connection()
 
 void SerialPortActionsDirect::close_serial_port()
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeTransport_)
+    {
+        if (!nativeTransport_->close()) { last_release_ok = false; return; }
+        nativeTransport_.reset();
+        openedSerialPort.clear();
+        last_release_ok = true;
+        return;
+    }
+#endif
     if (j2534_read_active)
         return;
     if (serial->isOpen())
@@ -867,6 +976,9 @@ QByteArray SerialPortActionsDirect::set_error()
 
 QByteArray SerialPortActionsDirect::read_serial_obd_data(uint16_t timeout)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { QByteArray frame; nativeRead(timeout, frame); return frame; }
+#endif
     QByteArray received;
 
     if (is_serial_port_open())
@@ -912,6 +1024,9 @@ QByteArray SerialPortActionsDirect::read_serial_obd_data(uint16_t timeout)
 
 QByteArray SerialPortActionsDirect::read_serial_data(uint16_t timeout)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { QByteArray frame; nativeRead(timeout, frame); return frame; }
+#endif
     QByteArray received;
     QByteArray req_bytes;
     uint32_t msglen = 0;
@@ -999,6 +1114,9 @@ QByteArray SerialPortActionsDirect::read_serial_data(uint16_t timeout)
 
 QByteArray SerialPortActionsDirect::write_serial_data(QByteArray output)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeWrite(output, serial_read_timeout); return {}; }
+#endif
     QByteArray received;
     QByteArray msg;
 
@@ -1035,6 +1153,9 @@ QByteArray SerialPortActionsDirect::write_serial_data(QByteArray output)
 
 QByteArray SerialPortActionsDirect::write_serial_data_echo_check(QByteArray output)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeWrite(output, serial_read_timeout); return {}; }
+#endif
     QByteArray received;
     QByteArray msg;
 
@@ -1089,6 +1210,9 @@ QByteArray SerialPortActionsDirect::write_serial_data_echo_check(QByteArray outp
 // One prepared frame per checked send. No implicit transport header or retry.
 bool SerialPortActionsDirect::write_serial_frame_checked(const QByteArray &frame)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) return nativeWrite(frame, serial_read_timeout);
+#endif
     if (!is_serial_port_open() || frame.isEmpty() || frame.size() > PASSTHRU_MSG_DATA_SIZE)
         return false;
     if (use_openport2_adapter && (!J2534_open_ok || !J2534_connect_ok)) return false;
@@ -1124,6 +1248,9 @@ bool SerialPortActionsDirect::write_serial_frame_checked(const QByteArray &frame
 
 bool SerialPortActionsDirect::read_serial_frame_checked(uint16_t timeout, QByteArray &frame)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { frame.clear(); return nativeRead(timeout, frame); }
+#endif
     frame.clear();
     if (!is_serial_port_open()) return false;
     if (use_openport2_adapter && (!J2534_open_ok || !J2534_connect_ok)) return false;
@@ -1225,6 +1352,9 @@ QByteArray SerialPortActionsDirect::append_iso14230_header(QByteArray output)
 
 int SerialPortActionsDirect::write_j2534_data(QByteArray output)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     PASSTHRU_MSG txmsg;
     unsigned long NumMsgs;
     long txMsgLen;
@@ -1290,6 +1420,9 @@ int SerialPortActionsDirect::write_j2534_data(QByteArray output)
 
 int SerialPortActionsDirect::send_periodic_j2534_data(QByteArray output, int timeout)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     PASSTHRU_MSG txmsg;
     long txMsgLen;
 
@@ -1327,6 +1460,9 @@ int SerialPortActionsDirect::send_periodic_j2534_data(QByteArray output, int tim
 
 int SerialPortActionsDirect::stop_periodic_j2534_data()
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     emit LOG_D("Stop periodic message chanID: " + QString::number(chanID) + " and msgID: " + QString::number(chanID), true, true);
     j2534->PassThruStopPeriodicMsg(chanID, msgID);
     delay(10);
@@ -1485,6 +1621,9 @@ exit:
 
 int SerialPortActionsDirect::set_j2534_ioctl(unsigned long parameter, int value)
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return STATUS_ERROR; }
+#endif
     // Set timeouts etc.
     SCONFIG_LIST scl;
     SCONFIG scp[1] = {{parameter,0}};
@@ -1506,6 +1645,9 @@ int SerialPortActionsDirect::set_j2534_ioctl(unsigned long parameter, int value)
 
 unsigned long SerialPortActionsDirect::read_vbatt()
 {
+#ifdef FASTECU_OBDX_DVI
+    if (nativeRoute()) { nativeReject(fastecu::obdx::nativeRefusal()); return 0; }
+#endif
     if (use_openport2_adapter)
     {
         if (j2534->PassThruIoctl(chanID,READ_VBATT,NULL,&vBatt))

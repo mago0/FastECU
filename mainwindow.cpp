@@ -1,4 +1,7 @@
 #include "mainwindow.h"
+#ifdef FASTECU_OBDX_DVI
+#include "serial_port/obdx_dvi/qt_serial_transport.h"
+#endif
 #include <QPushButton>
 #include "ui_mainwindow.h"
 #include <QSplashScreen>
@@ -1071,6 +1074,24 @@ bool MainWindow::flash_protocol_test_write_allowed()
 
 int MainWindow::start_ecu_operations(QString cmd_type)
 {
+#ifdef FASTECU_OBDX_DVI
+    QComboBox *operationPortList = ui->toolBar->findChild<QComboBox*>("serial_port_list");
+    // Freeze the toolbar choice; the timer-fed transport cache can lag behind it.
+    const QStringList operationSelection = fastecu::obdx::serialSelectionSnapshot(
+        serial_ports, operationPortList ? operationPortList->currentIndex() : -1,
+        operationPortList ? operationPortList->currentText() : QString());
+    if (operationSelection.isEmpty())
+    {
+        QMessageBox::warning(this, tr("Serial port"), tr("Select one available serial interface."));
+        return 0;
+    }
+    if (!fastecu::obdx::nativeEcuOperationAllowed(operationSelection, cmd_type))
+    {
+        emit LOG_E(fastecu::obdx::nativeRefusal(), true, true);
+        QMessageBox::warning(this, tr("Native OBDX transport"), fastecu::obdx::nativeRefusal());
+        return 0;
+    }
+#endif
     if (serial->responsive_j2534_wait_enabled())
         return 0;
     if (terminal_active || terminal_requested || ecu_operation_active || interface_operation_active) return 0;
@@ -1098,6 +1119,7 @@ int MainWindow::start_ecu_operations(QString cmd_type)
 
     const int writeDocument = selected_document();
 
+#ifndef FASTECU_OBDX_DVI
     QComboBox *serial_port_list = ui->toolBar->findChild<QComboBox*>("serial_port_list");
     if (serial_port_list->currentText() == "")
     {
@@ -1106,13 +1128,20 @@ int MainWindow::start_ecu_operations(QString cmd_type)
         return 0;
     }
 
+#endif
+
     // Stop serial timers
     logging_poll_timer->stop();
 
+#ifdef FASTECU_OBDX_DVI
+    serial->set_serial_port_list(operationSelection);
+#else
     QStringList spl;
     spl.append(serial_ports.at(serial_port_list->currentIndex()));
 
     serial->set_serial_port_list(spl);
+
+#endif
 
     if (configValues->kernel_files_directory.at(configValues->kernel_files_directory.length() - 1) != '/')
         configValues->kernel_files_directory.append("/");

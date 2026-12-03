@@ -1,16 +1,17 @@
 # Native OBDX Pro VX adapter boundary
 
-## Status: offline core only, NOT a flash transport
+## Status: guarded Qt plumbing, NOT a qualified flash transport
 
 This component integrates the public DVI codec from
 [obd_session_rs](https://github.com/greyhorsesoftware/obd_session_rs/tree/ea5ef56c9e8ea623478d54d670688cb3249251c9)
 at the exact revision locked in `rust/Cargo.lock`. It builds a native Rust static library, calls it through
 a C ABI from C++, and tests a byte-stream adapter against injected mocks. No vendor J2534 driver is used.
 
-**It is not connected to FastECU's live serial backend or GUI and cannot flash.** No device-opening
-implementation is included. `flashCapable()` is always false. Outgoing CAN payloads longer than seven
-bytes, including flash-page and RequestDownload messages, are refused before any injected wire write.
-This is a deliberate incomplete implementation boundary, not a claim that native flashing is supported.
+**It cannot open a live native device or flash.** Linux transport selection now includes explicit
+`OBDX Pro native (unqualified): ...` entries and the checked/legacy Qt facade paths are wired. Production
+native open is refused before `QSerialPort::open`, with no fallback. `flashCapable()` remains false.
+Native DVI payloads longer than seven bytes are still refused. The raw-CAN ISO-TP backend is unqualified;
+this is guarded plumbing with mocked I/O, not a claim that native flashing is supported.
 
 The owner authorizes fast-forward-only pushes to `mago0/FastECU`, branch `transport/obdx-dvi`.
 No force-push, upstream PR or contacting upstream contributors is authorized.
@@ -41,6 +42,29 @@ Nothing here changes those gates or authorizes a device connection, ECU read, er
 
 The mocked control ACK schema and CAN transmit ACK value are tested contracts, not verified observations
 from an actual VX. Adapter acceptance is not ECU acknowledgement, bus-delivery proof or flash completion.
+
+## Guarded Qt selection and serial plumbing
+
+The Linux qmake build includes `native_transport.pri`, the Rust static library and the Qt components.
+Windows retains the pre-existing transport paths; native Windows builds/packaging are not qualified.
+
+- `QtSerialWire` adapts an exclusively owned `QIODevice` to the pinned native codec/adapter. It handles partial
+  queue writes, bounded flush/read waits, late callbacks, errors and same-thread reentrancy. It does not open
+  the supplied device. The clock is injected through the existing wire interface in mocked timing tests.
+- `GuardedQtTransport` routes addressed ISO-TP frames through an injected raw-CAN interface. Its hard whitelist
+  permits only mode 09 CID/CVN queries (`09 04` / `09 06`), checks the response service/parameter and requires
+  an owned pending response. All other services, including security/session changes, routines, erase,
+  RequestDownload, transfer, reset and diagnostic clears, are refused before raw-CAN I/O.
+- The actual `SerialPortActionsDirect` checked and legacy open/read/write/close paths use native routing when
+  that selection is active. J2534 fallback, legacy K-line/GPIO initialization, periodic sends and unsupported
+  modes are refused. `MainWindow::start_ecu_operations` refuses native operation dispatch before any module
+  initialization, including the existing Read module's RequestDownload probe.
+- Production device open remains hard-disabled. The only positive routing test seam is compiled under
+  `FASTECU_OBDX_TESTING`; it injects memory-only Qt devices and mock raw CAN and is absent from the production
+  facade API. There is no runtime setting or environment override to enable native hardware/flash operation.
+- Do not select a generic serial alias as a workaround for native refusal. Device identity, mode setup,
+  raw-CAN semantics and bus-completion acknowledgement still need a qualified backend. No driver, polling
+  engine, reconnect loop or hardware session is started by these components.
 
 ## Model-independent classical CAN ISO-TP
 
@@ -81,16 +105,26 @@ From this directory:
 devbox run test
 ```
 
-The checked-in devbox lock provides Rust, Cargo, GCC and Python through nix. Cargo uses the exact git
-revision and registry dependencies in its lockfile (`--locked`). The runner builds the production Rust
-static library, links the production C++ adapter into the mocked executable, and enables the C++ undefined
-behavior sanitizer. It does not link a serial device implementation or start FastECU.
+The checked-in devbox lock provides Rust, Cargo, GCC, Python and Qt development outputs through nix.
+Cargo uses the exact git revision and registry dependencies in its lockfile (`--locked`). The runner links
+production C++ components to the real Rust static library, and runs the real Qt/Direct facade against only
+memory devices/mock CAN, with the undefined behavior sanitizer. It separately compiles the shipping facade
+without the test-only injection API and checks that operation dispatch is guarded. It never runs the FastECU
+application or opens an OS device.
 
 The same runner also runs every existing FastECU `tests/test_*.py` offline regression with these dependencies,
 reports each result and fails if any script fails.
 
-These are Linux-host offline tests. The full Qt application, Windows cross-linking and release packaging
-are not built or qualified by this target. They remain required before any production integration claim.
+These are Linux-host offline tests. To compile/link the complete Linux Qt application, without running or
+installing it:
+
+```sh
+devbox run -- python3 tests/build_application.py
+```
+
+The helper builds under ignored `build/application/` and selects Qt's actual `repc` generator from the
+package metadata for split nix Qt installations. A full application build is not hardware qualification.
+Windows cross-linking and release packaging remain unverified.
 
 ## Remaining implementation and qualification blockers
 
@@ -100,11 +134,11 @@ are not built or qualified by this target. They remain required before any produ
 2. Bind the tested model-independent ISO-TP layer to a backend that actually satisfies its raw-CAN and
    bus-completion contract. Do not simply remove the seven-byte DVI guard or treat a CAN frame, adapter ACK
    and ISO-TP message as interchangeable. The library's diagnostic polling engine is not a substitute.
-3. Add the Qt serial adapter, explicit VX selection, exclusive interface acquisition/release and
-   production FastECU facade wiring. Keep unsupported modes and unqualified flash operation refused.
-   Do not fall back to legacy raw serial or a vendor driver on failure.
-4. Complete full application build/link tests and platform-specific packaging. This C ABI is internal;
-   any consumer must use `codec_ffi.h` from the matching static-library build.
+3. Qualify actual native device identity/setup, live acquisition/release and the real raw-CAN backend.
+   Selection, Qt I/O and guarded facade routing exist, but production open stays refused. Do not add a
+   bypass, start unsafe ECU initialization, or fall back to legacy raw serial/vendor drivers on failure.
+4. Complete platform-specific packaging and Windows qualification. The Linux Qt application is built
+   separately without being run. This C ABI is internal; consumers must use `codec_ffi.h` from the matching build.
 5. Independently qualify on a matching spare bench ECU with proven recovery, under the WRX bench plan.
    All hardware actions remain owner-only and separately authorized. No fault-injection or power-cut
    test on the daily-driver ECU is authorized.
