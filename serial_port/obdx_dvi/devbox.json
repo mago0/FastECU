@@ -1,0 +1,13 @@
+{
+  "packages": [
+    "cargo@latest",
+    "rustc@latest",
+    "gcc@latest",
+    "python312@latest"
+  ],
+  "shell": {
+    "scripts": {
+      "test": "python3 tests/run_tests.py"
+    }
+  }
+}

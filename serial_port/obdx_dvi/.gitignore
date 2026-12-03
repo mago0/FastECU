@@ -1,0 +1,5 @@
+.devbox/
+.venv/
+rust/target/
+core
+core.*

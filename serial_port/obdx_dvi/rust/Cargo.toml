@@ -1,0 +1,12 @@
+[package]
+name = "fastecu_obdx_codec"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+obd_session_rs = { git = "https://github.com/greyhorsesoftware/obd_session_rs.git", rev = "ea5ef56c9e8ea623478d54d670688cb3249251c9", default-features = false }
