@@ -91,8 +91,9 @@ reply ends the operation without a retry. This checks identification, not ROM ac
 
 `--read-cvn-once` follows the identical sequence for one Mode 09 PID 06 request and prints the
 returned calibration verification number as eight hexadecimal digits per item. It accepts one to four
-four-byte items and refuses any other parameter before the controller is enabled. Its behavior is
-established by mocked tests only; it has not been run against an ECU.
+four-byte items and refuses any other parameter before the controller is enabled. Beyond its mocked
+tests it was run once against a 2017 WRX ECU on 2026-12-06 and returned one verification number, with
+controller OFF and the original filter verified afterwards.
 
 ## Standalone first-page qualification (macOS)
 
