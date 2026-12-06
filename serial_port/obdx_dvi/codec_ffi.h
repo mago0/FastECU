@@ -18,6 +18,8 @@ typedef struct {
 // All non-null pointers must address allocations of the specified lengths.
 int32_t obdx_encode_frame(uint8_t, const uint8_t *, size_t, uint8_t *, size_t);
 int32_t obdx_encode_can(uint32_t, const uint8_t *, size_t, uint8_t *, size_t);
+// Fixed ECU, read service and page size; addresses must be aligned and inside the 2 MiB ROM.
+int32_t obdx_encode_lf79103p_page(uint32_t, uint8_t *, size_t);
 int32_t obdx_frame_size(const uint8_t *, size_t);
 int32_t obdx_decode(const uint8_t *, size_t, ObdxDecoded *);
 #ifdef __cplusplus

@@ -5,6 +5,9 @@ No Qt rendering, Windows driver or physical ECU is exercised.
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 root = Path(__file__).resolve().parents[1]
 source = (root / 'dataterminal.cpp').read_text()
@@ -225,6 +228,6 @@ with tempfile.TemporaryDirectory() as directory:
     src = Path(directory) / 'listen.cpp'
     exe = Path(directory) / 'listen'
     src.write_text(stub + '\n'.join(extract(s) for s in signatures) + cases)
-    subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined',
+    subprocess.run([*cxx, '-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined',
                     '-fno-sanitize-recover=all', '-I'+str(root/'serial_port'), str(src), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)

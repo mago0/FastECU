@@ -6,6 +6,9 @@ modeled; this is not a native GUI or hardware test.
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 root = Path(__file__).resolve().parents[1]
 
@@ -90,7 +93,7 @@ struct SerialPortActions{
     QStringList get_serial_port_list()const{return ports;}
     bool set_serial_port_list(const QStringList &p){++sets;if(!selectOk)return false;ports=p;return true;}
     bool get_use_openport2_adapter()const{return adapter;}
-    QByteArray read_serial_data(int){assert(!reading&&!sending);reading=true;++reads;if(duringRead){auto hook=std::move(duringRead);hook();}reading=false;return nextRead;}
+    QByteArray read_serial_data(int){assert(!reading&&!sending);reading=true;++reads;if(duringRead){auto hook=std::move(duringRead);duringRead=nullptr;hook();}reading=false;return nextRead;}
 };
 struct DataTerminal {
     static int windows;
@@ -121,7 +124,7 @@ struct MainWindow {
         assert(!serial->reading&&!serial->sending);
         serial->sending=true;
         if(logging_state)++logStarts;else{++logStops;serial->events.push_back("stop");assert(!logTimer.active&&!readTimer.active&&!batteryTimer.active);}
-        if(duringSend){auto hook=std::move(duringSend);hook();}
+        if(duringSend){auto hook=std::move(duringSend);duringSend=nullptr;hook();}
         serial->sending=false;
     }
     void parse_log_params(const QByteArray&,const QString&){++parsed;}
@@ -167,5 +170,5 @@ int main(){
 with tempfile.TemporaryDirectory() as d:
     cpp=Path(d)/'handover.cpp';exe=Path(d)/'handover'
     cpp.write_text(stubs+'\n'+'\n'.join(extract(*m) for m in methods)+cases)
-    subprocess.run(['g++','-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(exe)],check=True)
+    subprocess.run([*cxx,'-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

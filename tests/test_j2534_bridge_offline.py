@@ -7,6 +7,9 @@ process/handle security and physical J2534 operation require native tests.
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 ROOT = Path(__file__).resolve().parents[1]
 BRIDGE = ROOT / 'serial_port/j2534_bridge'
@@ -179,5 +182,5 @@ with tempfile.TemporaryDirectory() as td:
     (tmp / 'windows.h').write_text(WINDOWS)
     (tmp / 'test.cpp').write_text(TEST)
     exe = tmp / 'test'
-    subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined', '-fno-sanitize-recover=all', '-I', str(tmp), '-I', str(BRIDGE), str(tmp/'test.cpp'), str(BRIDGE/'pe_bitness.cpp'), '-o', str(exe)], check=True)
+    subprocess.run([*cxx, '-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined', '-fno-sanitize-recover=all', '-I', str(tmp), '-I', str(BRIDGE), str(tmp/'test.cpp'), str(BRIDGE/'pe_bitness.cpp'), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], cwd=tmp, check=True)

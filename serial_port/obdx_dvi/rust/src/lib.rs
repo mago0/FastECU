@@ -1,6 +1,10 @@
 //! SPDX-License-Identifier: GPL-3.0-only
 //! Bounded C ABI over the pinned library codec; no session manager or I/O.
 
+pub mod ble_rx;
+#[cfg(target_os = "macos")]
+pub mod ble_pages;
+
 use obd_session_rs::link::dvi::codec::{self, DviFrame, FrameParser};
 use std::{ptr, slice};
 const MAX_DATA: usize = 4096;
@@ -49,6 +53,15 @@ pub unsafe extern "C" fn obdx_encode_can(
     }
 }
 
+/// Candidate adapter-managed ISO-TP path; not a general multi-frame transmit API.
+#[no_mangle]
+pub unsafe extern "C" fn obdx_encode_lf79103p_page(address: u32, out: *mut u8, capacity: usize) -> i32 {
+    if address >= 0x20_0000 || address % 1024 != 0 { return -1; }
+    let [a, b, c, d] = address.to_be_bytes();
+    let request = [0x23, 0x24, a, b, c, d, 4, 0];
+    copy_output(&codec::tx_can(0x7e0, false, &request), out, capacity)
+}
+
 /// Returns the complete bounded envelope size, zero for an incomplete header, or a negative error.
 #[no_mangle]
 pub unsafe extern "C" fn obdx_frame_size(data: *const u8, length: usize) -> i32 {
@@ -92,6 +105,20 @@ mod tests {
     use super::*;
     use std::ptr;
     fn decoded() -> Decoded { Decoded {kind:0,id:0,command:0,error:0,length:0,data:[0;4096]} }
+    #[test]
+    fn ble_byte_transport_is_selected_only_on_macos() {
+        use obd_session_rs::transport::router::{route, Route};
+        #[cfg(target_os = "macos")]
+        {
+            use obd_session_rs::transport::{ble::BleTransport, byte::ByteTransport};
+            fn assert_byte_transport<T: ByteTransport>() {}
+            assert_byte_transport::<BleTransport>();
+        }
+        // route() classifies a string only. Never discover or open a connector here.
+        let expected = if cfg!(target_os = "macos") { Route::Rust } else { Route::Host };
+        assert_eq!(route("ble:offline-fixture"), expected);
+        assert_eq!(route("rfcomm:offline-fixture"), Route::Host);
+    }
     #[test]
     fn library_frame_crosses_c_boundary() {
         let mut out = [0_u8; 4];

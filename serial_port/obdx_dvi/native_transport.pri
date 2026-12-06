@@ -1,4 +1,4 @@
-# Linux host native core; Windows retains the existing transport until separately built/tested.
+# Native core for Linux/macOS; Windows retains its existing transport.
 OBDX_DIR = $$PWD
 DEFINES += FASTECU_OBDX_DVI
 SOURCES += $$OBDX_DIR/native_adapter.cpp \
@@ -14,4 +14,7 @@ obdx_rust.depends = $$files($$OBDX_DIR/rust/src/*.rs) $$OBDX_DIR/rust/Cargo.toml
 obdx_rust.commands = cargo build --manifest-path $$shell_quote($$OBDX_DIR/rust/Cargo.toml) --locked --release
 QMAKE_EXTRA_TARGETS += obdx_rust
 PRE_TARGETDEPS += $$OBDX_RUST_LIB
-LIBS += $$OBDX_RUST_LIB -ldl -lpthread -lm
+LIBS += $$OBDX_RUST_LIB
+macx:SOURCES += $$OBDX_DIR/ble_page_bridge.cpp
+linux:LIBS += -ldl -lpthread -lm
+macx:LIBS += -framework AppKit -framework CoreBluetooth -framework Foundation -lobjc -liconv

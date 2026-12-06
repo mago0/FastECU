@@ -3,6 +3,10 @@
     "cargo":     "latest",
     "rustc":     "latest",
     "gcc":       "latest",
+    "clang": {
+      "version": "21.1.8",
+      "platforms": ["aarch64-darwin", "x86_64-darwin"]
+    },
     "python312": "latest",
     "qt6.qtbase": {
       "version": "latest",

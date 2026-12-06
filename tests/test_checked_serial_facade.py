@@ -5,6 +5,9 @@ No adapter, Qt event loop, or hardware is exercised.
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 root = Path(__file__).resolve().parents[1]
 source = (root / 'serial_port/serial_port_actions.cpp').read_text(encoding='latin1')
@@ -38,7 +41,7 @@ struct Direct {
     bool open=false,openOk=true,releaseOk=true,ioOk=true;
     bool *busy=nullptr;
     std::function<void()> during;
-    void check(){assert(*busy);if(during){auto callback=std::move(during);callback();}}
+    void check(){assert(*busy);if(during){auto callback=std::move(during);during=nullptr;callback();}}
     bool open_serial_port_checked(QString &error){++opens;check();if(!openOk){error="busy";return false;}return open=true;}
     bool release_serial_port_checked(){++releases;check();if(releaseOk)open=false;return releaseOk;}
     bool write_serial_frame_checked(const QByteArray &frame){++writes;check();assert(!frame.empty());return ioOk;}
@@ -76,5 +79,5 @@ int main(){
 with tempfile.TemporaryDirectory() as d:
     cpp=Path(d)/'facade.cpp'; exe=Path(d)/'facade'
     cpp.write_text(stubs+'\n'+'\n'.join(extract(name) for name in methods)+cases)
-    subprocess.run(['g++','-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(exe)],check=True)
+    subprocess.run([*cxx,'-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

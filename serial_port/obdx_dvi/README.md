@@ -7,10 +7,11 @@ This component integrates the public DVI codec from
 at the exact revision locked in `rust/Cargo.lock`. It builds a native Rust static library, calls it through
 a C ABI from C++, and tests a byte-stream adapter against injected mocks. No vendor J2534 driver is used.
 
-**It cannot open a live native device or flash.** Linux transport selection now includes explicit
+**It cannot open a live native device or flash.** Linux and macOS transport selection includes explicit
 `OBDX Pro native (unqualified): ...` entries and the checked/legacy Qt facade paths are wired. Production
 native open is refused before `QSerialPort::open`, with no fallback. `flashCapable()` remains false.
-Native DVI payloads longer than seven bytes are still refused. The raw-CAN ISO-TP backend is unqualified;
+Generic native DVI sends longer than seven bytes are still refused. A dedicated LF79103P page reader
+can encode only the eight-byte ROM read request described below. The raw-CAN ISO-TP backend is unqualified;
 this is guarded plumbing with mocked I/O, not a claim that native flashing is supported.
 
 The owner authorizes fast-forward-only pushes to `mago0/FastECU`, branch `transport/obdx-dvi`.
@@ -45,7 +46,7 @@ from an actual VX. Adapter acceptance is not ECU acknowledgement, bus-delivery p
 
 ## Guarded Qt selection and serial plumbing
 
-The Linux qmake build includes `native_transport.pri`, the Rust static library and the Qt components.
+The Linux and macOS qmake builds include `native_transport.pri`, the Rust static library and the Qt components.
 Windows retains the pre-existing transport paths; native Windows builds/packaging are not qualified.
 
 - `QtSerialWire` adapts an exclusively owned `QIODevice` to the pinned native codec/adapter. It handles partial
@@ -65,6 +66,44 @@ Windows retains the pre-existing transport paths; native Windows builds/packagin
 - Do not select a generic serial alias as a workaround for native refusal. Device identity, mode setup,
   raw-CAN semantics and bus-completion acknowledgement still need a qualified backend. No driver, polling
   engine, reconnect loop or hardware session is started by these components.
+
+## Standalone calibration-ID check (macOS)
+
+`rust/src/bin/vx-calid.rs` is independent of Qt and the ROM reader. Build with
+`devbox run --pure -- cargo build --locked --manifest-path rust/Cargo.toml --bin vx-calid`.
+Running `rust/target/debug/vx-calid` with no arguments prints usage without opening Bluetooth.
+`--check-adapter` performs only adapter GETs on an already prepared DVI VX. It requires the observed
+hardware and firmware revisions, high-speed CAN selected at 500 kbit/s with the controller OFF,
+compatible reassembly and transmit settings, disabled periodic and automatic response slots, and an
+inactive hardware filter table with standard slot 0 in its power-on configuration. A failed GET stops the
+command. For this revision the ID tool does not query the unsupported receive-format selector. It
+validates the actual reply's legacy envelope, length, checksum, source ID and payload instead.
+The settings check alone cannot verify a multi-frame ECU response.
+It does not configure the VX, switch from text mode, reset it, or fall back to another protocol.
+
+`--read-calid-once` repeats those checks, installs and verifies one exact standard FLOW filter
+(receive `0x7E8`, mask `0x7FF`, flow control to `0x7E0`), then enables the controller for at most one
+physically addressed Mode 09 PID 04 request. The VX may send ISO-TP flow control for that response.
+It requires the adapter acknowledgement and one correctly framed calibration-ID record from the
+expected ECU. After attempting setup it requests OFF, checks OFF, restores and reads back the slot,
+and checks OFF again. If cleanup cannot be verified, no ID is reported; disconnect VX power. It prints the returned ID, not an expected stock value. A timeout or malformed
+reply ends the operation without a retry. This checks identification, not ROM access or stock identity.
+
+`--read-cvn-once` follows the identical sequence for one Mode 09 PID 06 request and prints the
+returned calibration verification number as eight hexadecimal digits per item. It accepts one to four
+four-byte items and refuses any other parameter before the controller is enabled. Its behavior is
+established by mocked tests only; it has not been run against an ECU.
+
+## Standalone first-page qualification (macOS)
+
+`vx-page-once` requires a prepared DVI adapter. After a power cycle, do not assume
+DVI mode or HSCAN selection survived. Before a separately authorized page trial,
+verify the startup mode and prepare HSCAN at 500 kbit/s with communication OFF.
+Use `vx-page-once --check-adapter` as a separate, adapter-only check. It does not
+request ECU data. Stop if preparation or that check fails; do not probe alternate
+modes automatically. The live verb `--read-first-page-once` repeats the checks and
+can request only the first 1,024 bytes once. It has no file output. A transmit ACK
+alone is not a page; only a complete validated reply and verified cleanup yield a digest.
 
 ## Model-independent classical CAN ISO-TP
 
@@ -102,10 +141,12 @@ for flow-control structure and STmin encoding. Linux-specific socket options are
 From this directory:
 
 ```sh
-devbox run test
+devbox run --pure test
 ```
 
-The checked-in devbox lock provides Rust, Cargo, GCC, Python and Qt development outputs through nix.
+The checked-in devbox lock provides Rust, Cargo, Python and Qt development outputs through Nix,
+with GCC for Linux tests and pinned Clang for macOS tests. macOS Qt frameworks and generators are
+resolved from `DEVBOX_PACKAGES_DIR`, not Homebrew or a system Qt installation.
 Cargo uses the exact git revision and registry dependencies in its lockfile (`--locked`). The runner links
 production C++ components to the real Rust static library, and runs the real Qt/Direct facade against only
 memory devices/mock CAN, with the undefined behavior sanitizer. It separately compiles the shipping facade
@@ -115,15 +156,57 @@ application or opens an OS device.
 The same runner also runs every existing FastECU `tests/test_*.py` offline regression with these dependencies,
 reports each result and fails if any script fails.
 
-These are Linux-host offline tests. To compile/link the complete Linux Qt application, without running or
-installing it:
+On macOS, the pinned Rust library builds its `ble` feature, and the Qt application links CoreBluetooth.
+FastECU does not scan, pair or open a BLE connection. Linux does not enable
+this feature. The offline routing test uses a fixture connector ID, not the Bluetooth stack.
+
+Separate from those offline tests, an Apple Silicon Mac exchanged `ATI` over BLE with a USB-powered
+VX isolated from the vehicle network. Both CoreBluetooth and a standalone probe using the pinned Rust
+byte transport received `ELM327 V2.1` and a complete `>` prompt. This identifies the text command
+interface, not the VX firmware revision. A separate adapter-only probe then selected the DVI host
+interface and received checksum-validated replies over BLE: firmware bytes `01 00 01 00`, hardware
+bytes `01 00 00 00`, RX reassembly `01`, TX auto-format `01`. Both formatting flags were read, not set.
+No vehicle-network transmit was requested. These probes do not exercise the shipping FastECU read path.
+
+`rust/src/ble_rx.rs` accepts the pinned library's notification/drop callbacks and returns one validated
+DVI envelope per read. The channel is bounded; timeout, disconnect, overflow or malformed input
+invalidates it. The offline fixture passes 2,048 synthetic 1 KiB pages through this channel. It does
+not model wireless initialization, issue page requests, write an image, or establish the VX receive mode.
+
+`NativeAdapter::readCanFormatting` implements only the two adapter GETs in the
+[vendor DVI reference, sections 4.8.1 and 4.8.2](https://obdxpro.com/wp-content/uploads/2026/11/OBDX-Pro-DVI-Protocol-Reference.pdf#page=154).
+It reports both observed flags or neither; the mocked test does not set adapter state or transmit on CAN.
+
+`NativeAdapter::readLf79103pImage` reads fixed, aligned 1 KiB pages from the 2 MiB ROM range over an
+injected wire. It checks the configured network and framing via GETs, then expects a short transmit ACK
+and a reassembled page from the addressed ECU. It sends no session, unlock, programming or setup commands.
+Timeout or invalid data discards the staged image; a pending response waits without resending. The test
+checks every byte against a synthetic peer. This does not prove ECU access, adapter segmentation or image
+identity. No production selection dispatches this operation.
+
+On macOS, `ble_pages::read_prepared_image` binds the C++ reader to an exclusively owned, connected
+peripheral whose Nordic UART notifications are already enabled. The bridge checks characteristic
+properties, requests an acknowledged GATT write per packet, and enforces the remaining deadline.
+A GATT acknowledgement is not a CAN acknowledgement. A timeout returns no image and does not retry
+or cancel a packet already queued by the OS. The caller must retire the link after failure.
+Four cross-language tests exercise the complete bridge against a memory peer, including a stalled
+write, missing notification, and link loss. They do not access a device.
+
+The Apple Silicon macOS offline run passes 11 Rust tests, 26 native-adapter, 33 ISO-TP and
+22 real-Qt mocked scenarios, plus all 11 existing offline regression scripts. The adapter tests include
+fragmentation of a synthetic page into Bluetooth Low Energy (BLE)-sized chunks and loss mid-page;
+neither uses a radio. Linux previously passed the original 18 adapter scenarios; this update has
+not been rerun on Linux.
+Intel macOS has not been tested. To compile/link the complete Qt application without running or installing it:
 
 ```sh
-devbox run -- python3 tests/build_application.py
+devbox run --pure -- python3 tests/build_application.py
 ```
 
 The helper builds under ignored `build/application/` and selects Qt's actual `repc` generator from the
-package metadata for split nix Qt installations. A full application build is not hardware qualification.
+Nix package outputs. Linux produces `FastECU`; macOS produces `FastECU.app/Contents/MacOS/FastECU`.
+Both application builds have compiled and linked without being run or installed. The macOS bundle still
+uses Nix-store libraries; it is not a standalone release package. A full build is not hardware qualification.
 Windows cross-linking and release packaging remain unverified.
 
 ## Remaining implementation and qualification blockers
@@ -137,8 +220,9 @@ Windows cross-linking and release packaging remain unverified.
 3. Qualify actual native device identity/setup, live acquisition/release and the real raw-CAN backend.
    Selection, Qt I/O and guarded facade routing exist, but production open stays refused. Do not add a
    bypass, start unsafe ECU initialization, or fall back to legacy raw serial/vendor drivers on failure.
-4. Complete platform-specific packaging and Windows qualification. The Linux Qt application is built
-   separately without being run. This C ABI is internal; consumers must use `codec_ffi.h` from the matching build.
+4. Complete platform-specific packaging and Windows qualification. The Linux and Apple Silicon macOS Qt
+   applications are built separately without being run. This C ABI is internal; consumers must use
+   `codec_ffi.h` from the matching build.
 5. Independently qualify on a matching spare bench ECU with proven recovery, under the WRX bench plan.
    All hardware actions remain owner-only and separately authorized. No fault-injection or power-cut
    test on the daily-driver ECU is authorized.

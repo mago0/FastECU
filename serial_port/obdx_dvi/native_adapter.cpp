@@ -81,6 +81,77 @@ bool NativeAdapter::receive(unsigned timeoutMs, Frame &frame) {
     if (!beginDeadline(timeoutMs, deadline)) return false;
     return readUntil(deadline, frame);
 }
+bool NativeAdapter::readCanFormatting(unsigned timeoutMs, CanFormatting &out) {
+    if (active_ || !error_.empty()) return false;
+    Busy busy(active_);
+    uint64_t deadline;
+    if (!beginDeadline(timeoutMs, deadline)) return false;
+    uint8_t rx, tx;
+    if (!readSettingUntil(0x34, 0x0b, deadline, rx) || !readSettingUntil(0x34, 0x0f, deadline, tx))
+        return false;
+    if (rx > 1 || tx > 1) return fail("invalid formatting flag");
+    out = {rx == 1, tx == 1};
+    return true;
+}
+bool NativeAdapter::readSettingUntil(uint8_t cmd, uint8_t sub, uint64_t deadline, uint8_t &value) {
+    if (!buffer_.empty()) return fail("unsolicited input before setting query");
+    if (!writeUntil(deadline, Codec::command(cmd, {sub}))) return false;
+    Frame frame;
+    if (!readUntil(deadline, frame)) return false;
+    if (frame.kind != Frame::Reply || frame.command != cmd + 0x10 || frame.data.size() != 2
+        || frame.data[0] != sub || !buffer_.empty())
+        return fail("unexpected adapter setting readback");
+    value = frame.data[1];
+    return true;
+}
+bool NativeAdapter::readRomPage(uint32_t address, uint64_t deadline, Bytes &image) {
+    Bytes packet(15); // short DVI envelope: header, CAN ID, eight-byte request, checksum
+    if (obdx_encode_lf79103p_page(address, packet.data(), packet.size()) != 15)
+        return fail("invalid LF79103P page address");
+    if (!writeUntil(deadline, packet)) return false;
+    Frame frame;
+    if (!readUntil(deadline, frame)) return false;
+    if (frame.kind != Frame::Reply || frame.command != 0x20 || frame.data != Bytes({0}))
+        return fail("missing adapter transmit acknowledgement");
+    for (unsigned pending = 0;; ++pending) {
+        if (!readUntil(deadline, frame)) return false;
+        if (frame.kind != Frame::Can || frame.id != 0x7e8)
+            return fail("unexpected page response source");
+        if (frame.data == Bytes({0x7f,0x23,0x78}) && pending < 8) continue;
+        if (frame.data.size() != 1025 || frame.data[0] != 0x63 || !buffer_.empty())
+            return fail("invalid or ambiguous ROM page response");
+        image.insert(image.end(), frame.data.begin()+1, frame.data.end());
+        return true;
+    }
+}
+bool NativeAdapter::readLf79103pImage(unsigned pageTimeoutMs, Bytes &image) {
+    if (active_ || !error_.empty()) return false;
+    Busy busy(active_);
+    uint64_t deadline;
+    if (!beginDeadline(pageTimeoutMs, deadline)) return false;
+    // The pinned encoder uses ID4 + PDU, and the decoder accepts legacy RX envelopes.
+    // Query rather than changing modes; never guess a fallback on an unsupported GET.
+    const uint8_t settings[][3] = {
+        {0x31,0x01,2}, {0x34,0x15,6}, // high-speed CAN, 500 kbit/s
+        {0x34,0x0b,1}, {0x34,0x0f,1}, // adapter RX reassembly and TX formatting
+        {0x34,0x17,0}, {0x24,0x05,0}  // no remote-request flag, legacy RX format
+    };
+    for (const auto &setting : settings) {
+        uint8_t observed;
+        if (!readSettingUntil(setting[0],setting[1],deadline,observed)) return false;
+        if (observed != setting[2]) return fail("incompatible VX page framing or network mode");
+    }
+    Bytes staged;
+    staged.reserve(0x200000);
+    for (uint32_t address=0; address<0x200000; address+=1024) {
+        if (!beginDeadline(pageTimeoutMs, deadline) || !readRomPage(address, deadline, staged)) {
+            error_ += " at ROM byte " + std::to_string(address);
+            return false;
+        }
+    }
+    image.swap(staged);
+    return true;
+}
 bool NativeAdapter::control(uint8_t command, const Bytes &data, unsigned timeoutMs) {
     if (active_ || !error_.empty()) return false;
     Busy busy(active_);

@@ -6,6 +6,9 @@ state. No vendor DLL, real adapter or GUI is used.
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 root = Path(__file__).resolve().parents[1]
 source = (root / 'serial_port/serial_port_actions_direct.cpp').read_text()
@@ -228,5 +231,5 @@ int main(){
 with tempfile.TemporaryDirectory() as d:
     cpp=Path(d)/'acquisition.cpp'; exe=Path(d)/'acquisition'
     cpp.write_text(stubs+'\n'+'\n'.join(extract(s) for s in methods)+cases)
-    subprocess.run(['g++','-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(exe)],check=True)
+    subprocess.run([*cxx,'-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

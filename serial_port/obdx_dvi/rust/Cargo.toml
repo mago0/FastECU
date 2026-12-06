@@ -8,5 +8,12 @@ publish = false
 [lib]
 crate-type = ["staticlib", "rlib"]
 
-[dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
+# Already locked by obd_session_rs/ble. Its blocking ByteTransport::write has no timeout.
+btleplug = "0.11"
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+obd_session_rs = { git = "https://github.com/greyhorsesoftware/obd_session_rs.git", rev = "ea5ef56c9e8ea623478d54d670688cb3249251c9", default-features = false, features = ["ble"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 obd_session_rs = { git = "https://github.com/greyhorsesoftware/obd_session_rs.git", rev = "ea5ef56c9e8ea623478d54d670688cb3249251c9", default-features = false }

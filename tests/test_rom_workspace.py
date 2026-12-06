@@ -5,6 +5,9 @@ Not a native Qt GUI, filesystem, or checksum algorithm test.
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 root = Path(__file__).resolve().parents[1]
 main = (root / 'mainwindow.cpp').read_text()
@@ -144,5 +147,5 @@ assert 'if (!rom_map_may_overlap(ecuCalDef, i, first, end)) continue;' in action
 with tempfile.TemporaryDirectory() as d:
     d=Path(d);(d/'QByteArray').write_text(stub);(d/'test.cpp').write_text(program)
     exe=d/'test'
-    subprocess.run(['g++','-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all','-I',str(d),'-I',str(root),str(d/'test.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([*cxx,'-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all','-I',str(d),'-I',str(root),str(d/'test.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

@@ -43,7 +43,8 @@ struct MockCan : CanLink {
         return LinkStatus::Ok;
     }
     uint64_t monotonicUs() const override {
-        if (duringClock) { auto callback = std::move(duringClock); callback(); }
+        // A moved std::function need not be empty; this hook must run only once.
+        if (duringClock) { auto callback = std::move(duringClock); duringClock = nullptr; callback(); }
         return clock;
     }
 };
@@ -83,6 +84,18 @@ int main() {
         assert(reply == Payload({0x49, 6, 1}));
         assert(link.outgoing.size() == 1 && link.outgoing[0].id == txId);
         assert(link.outgoing[0].data == Payload({2, 9, 6, 0, 0, 0, 0, 0}));
+    });
+    test("page-sized exchange segments an eight-byte request and reassembles 1025 bytes", [] {
+        MockCan link; IsoTpTransport transport(link,txId,rxId);
+        const Payload request = pattern(8), expected = pattern(1025);
+        link.incoming.push_back(fc()); queueMulti(link,expected);
+        Payload reply;
+        assert(transport.exchange(request,reply,1000) == IsoTpStatus::Ok && reply == expected);
+        assert(link.incoming.empty() && link.outgoing.size() == 3);
+        for (const auto &frame : link.outgoing) assert(frame.id == txId);
+        assert(link.outgoing[0].data == Payload({0x10,8,0,1,2,3,4,5}));
+        assert(link.outgoing[1].data == Payload({0x21,6,7,0,0,0,0,0}));
+        assert(link.outgoing[2].data == Payload({0x30,0,0,0,0,0,0,0}));
     });
     test("flash-sized send segments and wraps sequence", [] {
         MockCan link; IsoTpTransport transport(link, txId, rxId);

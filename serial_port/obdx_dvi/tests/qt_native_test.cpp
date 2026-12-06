@@ -21,7 +21,8 @@ struct MemoryDevice : QIODevice {
     MemoryDevice() { QIODevice::open(ReadWrite | Unbuffered); }
     bool isSequential() const override { return true; }
     qint64 bytesAvailable() const override {
-        if (duringAvailable) { auto callback=std::move(duringAvailable);callback(); }
+        // A moved std::function need not be empty; this hook must run only once.
+        if (duringAvailable) { auto callback=std::move(duringAvailable);duringAvailable=nullptr;callback(); }
         return incoming.size()+QIODevice::bytesAvailable();
     }
     qint64 bytesToWrite() const override { return queued; }

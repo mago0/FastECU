@@ -5,6 +5,9 @@ Native Qt event delivery, editor signals, and dialogs are not tested here.
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 root=Path(__file__).resolve().parents[1]
 stub=r'''
 #pragma once
@@ -95,5 +98,5 @@ int main(){
 with tempfile.TemporaryDirectory() as d:
     d=Path(d);(d/'QByteArray').write_text(stub);(d/'test.cpp').write_text(program)
     exe=d/'test'
-    subprocess.run(['g++','-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all','-I',str(d),'-I',str(root),str(d/'test.cpp'),'-o',str(exe)],check=True)
+    subprocess.run([*cxx,'-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all','-I',str(d),'-I',str(root),str(d/'test.cpp'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

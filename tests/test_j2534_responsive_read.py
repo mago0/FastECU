@@ -5,6 +5,9 @@ No Qt GUI, native Windows driver, security algorithm or live ECU is exercised.
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 root = Path(__file__).resolve().parents[1]
 
@@ -19,7 +22,7 @@ def run(src):
     with tempfile.TemporaryDirectory() as d:
         p = Path(d)
         (p / 'test.cpp').write_text(src)
-        subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+        subprocess.run([*cxx, '-std=c++17', '-Wall', '-Wextra', '-Werror',
                         '-fsanitize=undefined', '-fno-sanitize-recover=all',
                         str(p / 'test.cpp'), '-o', str(p / 'test')], check=True)
         subprocess.run([str(p / 'test')], check=True)

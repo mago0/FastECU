@@ -3,6 +3,9 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 root = Path(__file__).resolve().parents[1]
 source = (root / 'serial_port/serial_port_actions.cpp').read_text(encoding='latin1')
@@ -117,5 +120,5 @@ int main(){
 with tempfile.TemporaryDirectory() as d:
     cpp=Path(d)/'remote.cpp'; exe=Path(d)/'remote'
     cpp.write_text(stubs+impl+'\n'.join(extract(s) for s in ('bool SerialPortActions::is_serial_port_open(', 'QString SerialPortActions::open_serial_port(', 'bool SerialPortActions::reset_connection(', 'void SerialPortActions::serialRemoteStateChanged('))+cases)
-    subprocess.run(['g++','-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(exe)],check=True)
+    subprocess.run([*cxx,'-std=c++11','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

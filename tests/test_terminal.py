@@ -6,7 +6,10 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import sys
 import xml.etree.ElementTree as ET
+
+cxx = ["clang++", "-Wno-unused-command-line-argument"] if sys.platform == "darwin" else ["g++"]
 
 root = Path(__file__).resolve().parents[1]
 terminal = (root/'dataterminal.cpp').read_text()
@@ -109,13 +112,13 @@ int main(){
 with tempfile.TemporaryDirectory() as d:
     src=Path(d)/'test.cpp'
     src.write_text(parts['common']+parts['client_types']+header+stub+extract('QString hexDisplay(')+extract('bool DataTerminal::exchange(')+cases)
-    subprocess.run(['g++','-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(src),'-o',str(Path(d)/'test')],check=True)
+    subprocess.run([*cxx,'-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=undefined','-fno-sanitize-recover=all',str(src),'-o',str(Path(d)/'test')],check=True)
     subprocess.run([str(Path(d)/'test')],check=True)
 
 # Production helper headers remain compatible with the project's C++11 setting.
 with tempfile.TemporaryDirectory() as d:
     src=Path(d)/'test.cpp';src.write_text(header+'\nint main(){terminal_protocol::Mode m=terminal_protocol::Mode::Iso15765;return terminal_protocol::maxPayload(m)!=4095;}\n')
-    subprocess.run(['g++','-std=c++11','-Wall','-Wextra','-Werror',str(src),'-o',str(Path(d)/'test')],check=True)
+    subprocess.run([*cxx,'-std=c++11','-Wall','-Wextra','-Werror',str(src),'-o',str(Path(d)/'test')],check=True)
     subprocess.run([str(Path(d)/'test')],check=True)
 
 presets = re.findall(r'ui->known->addItem\(tr\("([^"]+)"\), "([^"]+)"\);',terminal)

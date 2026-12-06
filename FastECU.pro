@@ -5,7 +5,7 @@ greaterThan(QT_MAJOR_VERSION, 5): QT += core5compat
 QT += charts
 
 CONFIG += c++11
-linux:include(serial_port/obdx_dvi/native_transport.pri)
+linux|macx:include(serial_port/obdx_dvi/native_transport.pri)
 
 # The following define makes your compiler emit warnings if you use
 # any Qt feature that has been marked deprecated (the exact warnings
